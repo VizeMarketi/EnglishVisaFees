@@ -10,7 +10,16 @@ EXTRACT = """() => {
   const all = [...document.querySelectorAll('h1,h2,h3,h4,h5,p,ul,ol,table')];
   const start = all.findIndex(e => /UK visa fees and our prices/i.test(e.innerText));
   const out = [];
+  let marker = null;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode;
+    const after = start < 0 || (all[start].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (after && /Get\\s+your\\s+UK\\s+visa\\s+now/i.test(node.textContent)) { marker = node.parentElement; break; }
+  }
   for (const e of all.slice(Math.max(start, 0))) {
+    if (marker && (e.contains(marker) ||
+        (marker.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING))) continue;
     if (e.closest('nav,header nav,footer,script,style')) continue;
     if (e.parentElement.closest('table,ul,ol')) continue;
     const tag = e.tagName.toLowerCase();
@@ -34,8 +43,16 @@ def to_usd(text, rate):
         return f"${round(amount * rate):,}"
     return GBP.sub(repl, text)
 
+UNAVAILABLE = re.compile(
+    r"^[ \t]*(Settlement in the UK|Work in the UK|Treatment in the UK|"
+    r"Transit[ \t]*\(fill in Embassy form only\))[ \t]*:?[ \t]*$", re.I | re.M)
+
+def mark(text):
+    return UNAVAILABLE.sub(
+        lambda m: m.group(0) + ' <strong class="na">NOT AVAILABLE NOW</strong>', text)
+
 def render(blocks, rate, rate_date):
-    esc = lambda s: html.escape(to_usd(s, rate)).replace("\n", "<br>")
+    esc = lambda s: mark(html.escape(to_usd(s, rate))).replace("\n", "<br>")
     body = []
     for b in blocks:
         tag = b["tag"]
@@ -67,6 +84,7 @@ def render(blocks, rate, rate_date):
 <style>
 body{{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#1b1f2a;background:#fff}}
 h1,h2,h3{{color:#0b2a5b}}
+.na{{color:#d00000;font-weight:bold;white-space:nowrap}}
 .t{{overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}
