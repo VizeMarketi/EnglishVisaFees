@@ -1,5 +1,5 @@
 """ukvisacenter.com fiyat sayfasini okur, GBP tutarlari USD'ye cevirir, site/index.html uretir."""
-import html, json, os, re, sys, urllib.request
+import html, json, os, re, shutil, sys, urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -43,20 +43,45 @@ def to_usd(text, rate):
         return f"${round(amount * rate):,}"
     return GBP.sub(repl, text)
 
-UNAVAILABLE = re.compile(
-    r"^[ \t]*(Settlement in the UK|Work in the UK|Treatment in the UK|"
-    r"Transit[ \t]*\(fill in Embassy form only\))[ \t]*:?[ \t]*$", re.I | re.M)
+FLAG = (
+    '<svg class="flag" viewBox="0 0 60 30" role="img" aria-label="United Kingdom flag">'
+    '<clipPath id="t"><path d="M30,15h30v15zv15H0zH0V0zV0h30z"/></clipPath>'
+    '<path d="M0,0v30h60V0z" fill="#012169"/>'
+    '<path d="M0,0 60,30M60,0 0,30" stroke="#fff" stroke-width="6"/>'
+    '<path d="M0,0 60,30M60,0 0,30" clip-path="url(#t)" stroke="#C8102E" stroke-width="4"/>'
+    '<path d="M30,0v30M0,15h60" stroke="#fff" stroke-width="10"/>'
+    '<path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></svg>')
 
-def mark(text):
-    return UNAVAILABLE.sub(
-        lambda m: m.group(0) + ' <strong class="na">NOT AVAILABLE NOW</strong>', text)
+LOGO = "tether.png"
+SAME_FEE = re.compile(r"(General|Business) visit to the UK", re.I)
+
+def tether_line():
+    img = f'<img src="{LOGO}" alt="Tether">' if os.path.exists(LOGO) else ""
+    return f'<p class="usdt">{img}<span>Tether (Kripto) \u00f6demeler i\u00e7in ge\u00e7erlidir.</span></p>'
+
+def same_service_fee(rows):
+    """'Our services fee' sutununda tum satirlara ilk satirin ucretini yazar."""
+    column = first = None
+    for row in rows:
+        names = [" ".join(c["text"].split()).lower() for c in row]
+        if "our services fee" in names:
+            column, first = names.index("our services fee"), None
+        elif column is not None and column < len(row) and re.search(r"\d", row[column]["text"]):
+            if first is None:
+                first = row[column]["text"]
+            row[column]["text"] = first
 
 def render(blocks, rate, rate_date):
-    esc = lambda s: mark(html.escape(to_usd(s, rate))).replace("\n", "<br>")
+    esc = lambda s: html.escape(to_usd(s, rate)).replace("\n", "<br>")
     body = []
+    section, tether_added = "", False
     for b in blocks:
         tag = b["tag"]
+        if tag.startswith("h"):
+            section = b["text"]
         if tag == "table":
+            if SAME_FEE.search(section):
+                same_service_fee(b["rows"])
             rows = ""
             for row in b["rows"]:
                 cells = ""
@@ -70,13 +95,17 @@ def render(blocks, rate, rate_date):
             body.append(f"<{tag}>{items}</{tag}>")
         else:
             body.append(f"<{tag}>{esc(b['text'])}</{tag}>")
+            title = " ".join(b["text"].split()).lower()
+            if not tether_added and title == "uk visa fees and our prices":
+                body.append(tether_line())
+                tether_added = True
     now = datetime.now(ZoneInfo("Europe/Istanbul")).strftime("%d.%m.%Y %H:%M")
     note = f"Last updated: {now} (Istanbul). "
     if rate_date:
         note += f"Exchange rate: 1 GBP = {rate:.4f} USD ({rate_date}, frankfurter.dev). "
     else:
         note += "Amounts are shown as published by the source. "
-    note += f'Source: <a href="{SOURCE}">{SOURCE}</a>'
+    note += f'Embassy fee source: <a href="{SOURCE}">{SOURCE}</a>'
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -84,13 +113,16 @@ def render(blocks, rate, rate_date):
 <style>
 body{{font-family:system-ui,sans-serif;max-width:760px;margin:auto;padding:16px;line-height:1.5;color:#1b1f2a;background:#fff}}
 h1,h2,h3{{color:#0b2a5b}}
-.na{{color:#d00000;font-weight:bold;white-space:nowrap}}
+.flag{{float:right;width:72px;height:auto;margin:4px 0 8px 12px;border:1px solid #ccd3df}}
+.usdt{{color:#d00000;font-style:italic;display:flex;align-items:center;gap:8px}}
+.usdt img{{width:24px;height:24px}}
 .t{{overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}
 th{{background:#eef2f8}}
 footer{{font-size:13px;color:#596275;border-top:1px solid #ccd3df;margin-top:24px;padding-top:8px}}
 </style></head><body>
+{FLAG}
 {chr(10).join(body)}
 <footer>{note}</footer>
 </body></html>"""
@@ -123,6 +155,8 @@ def main():
     os.makedirs("site", exist_ok=True)
     with open("site/index.html", "w", encoding="utf-8") as f:
         f.write(render(blocks, rate, rate_date))
+    if os.path.exists(LOGO):
+        shutil.copy(LOGO, "site/" + LOGO)
 
 if __name__ == "__main__":
     main()
