@@ -62,6 +62,20 @@ def tether_line():
     img = f'<img src="{LOGO}" alt="Tether">' if os.path.exists(LOGO) else ""
     return f'<p class="usdt">{img}<span>Tether (Kripto) \u00f6demeler i\u00e7in ge\u00e7erlidir.</span></p>'
 
+def step_service_fee(rows, rate):
+    """'Our services fee': ilk satir kaynaktaki tutar, sonraki her satir 100 USD fazlasi."""
+    column = fee = None
+    for row in rows:
+        names = [" ".join(c["text"].split()).lower() for c in row]
+        if "our services fee" in names:
+            column, fee = names.index("our services fee"), None
+        elif column is not None and column < len(row):
+            m = re.search(r"\$\s?(\d[\d,]*)", to_usd(row[column]["text"], rate))
+            if not m:
+                continue
+            fee = int(m.group(1).replace(",", "")) if fee is None else fee + 100
+            row[column]["text"] = f"${fee}"
+
 def render(blocks, rate, rate_date):
     esc = lambda s: html.escape(to_usd(s, rate)).replace("\n", "<br>")
     body = []
@@ -69,6 +83,7 @@ def render(blocks, rate, rate_date):
     for b in blocks:
         tag = b["tag"]
         if tag == "table":
+            step_service_fee(b["rows"], rate)
             rows = ""
             for row in b["rows"]:
                 cells = ""
@@ -77,7 +92,7 @@ def render(blocks, rate, rate_date):
                     cells += f'<{t} colspan="{c["span"]}">{esc(c["text"])}</{t}>'
                 rows += f"<tr>{cells}</tr>"
             body.append(f'<div class="t"><table>{rows}</table></div>')
-            body.append(f'<p class="fee">{html.escape(FEE_NOTE)}</p>')
+            body.append(f'<p class="fee"><strong>Our services fee</strong>{html.escape(FEE_NOTE[len("Our services fee"):])}</p>')
         elif tag in ("ul", "ol"):
             items = "".join(f"<li>{esc(i)}</li>" for i in b["items"])
             body.append(f"<{tag}>{items}</{tag}>")
@@ -104,7 +119,7 @@ h1,h2,h3{{color:#0b2a5b}}
 .flag{{float:right;width:72px;height:auto;margin:4px 0 8px 12px;border:1px solid #ccd3df}}
 .usdt{{color:#d00000;font-style:italic;display:flex;align-items:center;gap:8px}}
 .usdt img{{width:24px;height:24px}}
-.fee{{color:#d00000;font-weight:bold;font-style:italic;margin-top:-12px}}
+.fee{{color:#d00000;font-style:italic;margin-top:-12px}}
 .t{{overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}
