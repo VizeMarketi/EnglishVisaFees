@@ -53,35 +53,22 @@ FLAG = (
     '<path d="M30,0v30M0,15h60" stroke="#C8102E" stroke-width="6"/></svg>')
 
 LOGO = "tether.png"
-SAME_FEE = re.compile(r"(General|Business) visit to the UK", re.I)
+FEE_NOTE = ("Our services fee : *VFS Global Servis \u00fccreti, "
+            "*D\u00f6k\u00fcman Y\u00fckleme Destek \u00d6demesi, "
+            "*UKVI Hesap Olu\u015fturma Hizmeti \u00d6demesi, "
+            "*Firmam\u0131z\u0131n Hizmet Bedeli'ni i\u00e7ermektedir.")
 
 def tether_line():
     img = f'<img src="{LOGO}" alt="Tether">' if os.path.exists(LOGO) else ""
     return f'<p class="usdt">{img}<span>Tether (Kripto) \u00f6demeler i\u00e7in ge\u00e7erlidir.</span></p>'
 
-def same_service_fee(rows):
-    """'Our services fee' sutununda tum satirlara ilk satirin ucretini yazar."""
-    column = first = None
-    for row in rows:
-        names = [" ".join(c["text"].split()).lower() for c in row]
-        if "our services fee" in names:
-            column, first = names.index("our services fee"), None
-        elif column is not None and column < len(row) and re.search(r"\d", row[column]["text"]):
-            if first is None:
-                first = row[column]["text"]
-            row[column]["text"] = first
-
 def render(blocks, rate, rate_date):
     esc = lambda s: html.escape(to_usd(s, rate)).replace("\n", "<br>")
     body = []
-    section, tether_added = "", False
+    tether_added = False
     for b in blocks:
         tag = b["tag"]
-        if tag.startswith("h"):
-            section = b["text"]
         if tag == "table":
-            if SAME_FEE.search(section):
-                same_service_fee(b["rows"])
             rows = ""
             for row in b["rows"]:
                 cells = ""
@@ -90,6 +77,7 @@ def render(blocks, rate, rate_date):
                     cells += f'<{t} colspan="{c["span"]}">{esc(c["text"])}</{t}>'
                 rows += f"<tr>{cells}</tr>"
             body.append(f'<div class="t"><table>{rows}</table></div>')
+            body.append(f'<p class="fee">{html.escape(FEE_NOTE)}</p>')
         elif tag in ("ul", "ol"):
             items = "".join(f"<li>{esc(i)}</li>" for i in b["items"])
             body.append(f"<{tag}>{items}</{tag}>")
@@ -105,7 +93,7 @@ def render(blocks, rate, rate_date):
         note += f"Exchange rate: 1 GBP = {rate:.4f} USD ({rate_date}, frankfurter.dev). "
     else:
         note += "Amounts are shown as published by the source. "
-    note += f'Embassy fee source: <a href="{SOURCE}">{SOURCE}</a>'
+    note += f'Source: <a href="{SOURCE}">{SOURCE}</a>'
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -116,6 +104,7 @@ h1,h2,h3{{color:#0b2a5b}}
 .flag{{float:right;width:72px;height:auto;margin:4px 0 8px 12px;border:1px solid #ccd3df}}
 .usdt{{color:#d00000;font-style:italic;display:flex;align-items:center;gap:8px}}
 .usdt img{{width:24px;height:24px}}
+.fee{{color:#d00000;font-weight:bold;font-style:italic;margin-top:-12px}}
 .t{{overflow-x:auto}}
 table{{border-collapse:collapse;width:100%;margin:8px 0 20px}}
 th,td{{border:1px solid #ccd3df;padding:8px;text-align:left;vertical-align:top}}
